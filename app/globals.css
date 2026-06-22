@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 210 24% 98%;
+  --foreground: 218 30% 14%;
+  --card: 0 0% 100%;
+  --card-foreground: 218 30% 14%;
+  --muted: 210 20% 93%;
+  --muted-foreground: 215 13% 42%;
+  --border: 214 18% 84%;
+  --input: 214 18% 84%;
+  --ring: 194 95% 34%;
+  --primary: 194 95% 34%;
+  --primary-foreground: 0 0% 100%;
+  --accent: 34 96% 48%;
+  --accent-foreground: 218 30% 14%;
+  --danger: 0 72% 46%;
+  --danger-foreground: 0 0% 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: hsl(var(--foreground));
+  background:
+    linear-gradient(180deg, rgba(238, 246, 249, 0.85), rgba(248, 250, 252, 1) 28rem),
+    hsl(var(--background));
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.recharts-cartesian-axis-tick-value {
+  font-size: 12px;
+  fill: hsl(var(--muted-foreground));
+}

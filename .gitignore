@@ -1,0 +1,17 @@
+node_modules
+.next
+.vercel
+out
+coverage
+.npm-cache
+*.tsbuildinfo
+
+.env
+.env.local
+.env.*.local
+
+.DS_Store
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
