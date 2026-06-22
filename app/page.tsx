@@ -26,18 +26,16 @@ import { Select } from "@/components/ui/select";
 import { MetricCard } from "@/components/planner/metric-card";
 import { calculateCapacity } from "@/lib/calculator";
 import { formatNumber } from "@/lib/utils";
-import type { EstimationTier, ModelArchitecture, NumericDtype, PlannerInput } from "@/lib/types";
+import type { ActivationDtype, EstimationTier, ModelArchitecture, NumericDtype, PlannerInput } from "@/lib/types";
 import { hardwarePresetById, hardwarePresets } from "@/src/data/hardwarePresets";
 import { modelPresetById, modelPresets } from "@/src/data/modelPresets";
 import { quantizedVariantById, quantizedVariants } from "@/src/data/quantizedVariants";
+import { defaultParallel, defaultWorkload, hardwareFromPreset, modelFromPreset } from "@/src/lib/presetAdapters";
 import {
   resolveModelConfig,
   type ModelConfigResolveStatus,
   type ModelConfigSource
 } from "@/src/lib/modelConfigResolver";
-import type { BaseModelPreset, QuantizedModelVariant } from "@/src/types/model";
-import type { HardwarePreset } from "@/src/types/hardware";
-import defaults from "@/data/defaults.json";
 
 const tierLabels: Record<EstimationTier, string> = {
   theoretical: "Theoretical",
@@ -51,63 +49,18 @@ const tierColors: Record<EstimationTier, string> = {
   conservative: "#64748b"
 };
 
-function modelFromPreset(base: BaseModelPreset, variant?: QuantizedModelVariant): PlannerInput["model"] {
-  return {
-    selectedBaseModelId: base.id,
-    selectedVariantId: variant?.id,
-    architecture: base.architecture,
-    attentionType: base.attentionType ?? (base.architecture === "mla-moe" ? "mla" : "gqa"),
-    totalParamsB: base.totalParamsB,
-    activeParamsB: base.activeParamsB,
-    layers: base.numLayers,
-    hiddenSize: base.hiddenSize,
-    attentionHeads: base.numAttentionHeads,
-    kvHeads: base.numKVHeads,
-    headDim: base.headDim,
-    kvLoraRank: base.kvLoraRank ?? null,
-    qkRopeHeadDim: base.qkRopeHeadDim ?? null,
-    qkNopeHeadDim: base.qkNopeHeadDim ?? null,
-    vHeadDim: base.vHeadDim ?? null,
-    mlaOverheadFactor: base.mlaOverheadFactor ?? 1,
-    kvBytesPerTokenOverride: base.kvBytesPerTokenOverride ?? null,
-    kvEstimateConfidence: base.kvEstimateConfidence,
-    weightDtype: variant?.weightDtype ?? base.defaultWeightDtype,
-    kvCacheDtype: variant?.kvCacheDtype ?? base.defaultKVCacheDtype,
-    quantizationMethod: variant?.quantizationMethod ?? "",
-    sourceRepo: variant?.sourceRepo ?? base.sourceRepo ?? "",
-    targetHardware: variant?.targetHardware ?? "",
-    targetFramework: variant?.targetFramework ?? "",
-    presetConfidence: base.confidence === "partial" || variant?.confidence === "partial" ? "partial" : "verified",
-    maxContextLength: base.contextLength ?? null
-  };
-}
-
-function hardwareFromPreset(preset: HardwarePreset): PlannerInput["hardware"] {
-  return {
-    selectedHardwarePresetId: preset.id,
-    vendor: preset.vendor,
-    name: preset.name,
-    category: preset.category,
-    memoryGb: preset.memoryGB,
-    memoryBandwidthGbps: preset.memoryBandwidthGBs,
-    peakTflopsBf16: preset.bf16Tflops,
-    peakTflopsFp16: preset.fp16Tflops,
-    peakTflopsFp8: preset.fp8Tflops,
-    acceleratorCount: preset.defaultCardCount,
-    memoryType: preset.memoryType,
-    interconnect: preset.interconnect,
-    sourceConfidence: preset.sourceConfidence,
-    notes: preset.notes
-  };
-}
+const weightDtypes: NumericDtype[] = ["bf16", "fp16", "fp8", "int8", "w8a8", "int4", "w4a8", "w4a4", "fp32"];
+const activationDtypes: ActivationDtype[] = ["bf16", "fp16", "fp8", "int8", "int4"];
+const kvCacheDtypes: NumericDtype[] = ["fp16", "bf16", "fp8", "int8"];
 
 function asPlannerInput(): PlannerInput {
-  const fallbackBase = modelPresetById.get("qwen3-8b");
-  const fallbackHardware = hardwarePresetById.get("nvidia-h100-sxm-80gb");
+  const fallbackBase = modelPresetById.get("qwen3-8b") ?? modelPresets[0];
+  const fallbackHardware = hardwarePresetById.get("nvidia-h100-sxm-80gb") ?? hardwarePresets[0];
   return {
-    ...(defaults as PlannerInput),
-    hardware: fallbackHardware ? hardwareFromPreset(fallbackHardware) : (defaults as PlannerInput).hardware,
-    model: fallbackBase ? modelFromPreset(fallbackBase) : (defaults as PlannerInput).model
+    hardware: hardwareFromPreset(fallbackHardware),
+    model: modelFromPreset(fallbackBase),
+    workload: { ...defaultWorkload },
+    parallel: { ...defaultParallel }
   };
 }
 
@@ -491,7 +444,19 @@ export default function Home() {
                 </Field>
                 <Field label="Weight dtype">
                   <Select value={input.model.weightDtype} onChange={(event) => setModel("weightDtype", event.target.value as NumericDtype)}>
-                    {["bf16", "fp16", "fp8", "int8", "int4", "fp32"].map((dtype) => (
+                    {weightDtypes.map((dtype) => (
+                      <option value={dtype} key={dtype}>
+                        {dtype.toUpperCase()}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Activation dtype">
+                  <Select
+                    value={input.model.activationDtype ?? "bf16"}
+                    onChange={(event) => setModel("activationDtype", event.target.value as ActivationDtype)}
+                  >
+                    {activationDtypes.map((dtype) => (
                       <option value={dtype} key={dtype}>
                         {dtype.toUpperCase()}
                       </option>
@@ -500,7 +465,7 @@ export default function Home() {
                 </Field>
                 <Field label="KV cache dtype">
                   <Select value={input.model.kvCacheDtype} onChange={(event) => setModel("kvCacheDtype", event.target.value as NumericDtype)}>
-                    {["fp16", "bf16", "fp8", "int8"].map((dtype) => (
+                    {kvCacheDtypes.map((dtype) => (
                       <option value={dtype} key={dtype}>
                         {dtype.toUpperCase()}
                       </option>

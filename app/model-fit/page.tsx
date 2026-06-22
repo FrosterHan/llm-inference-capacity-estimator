@@ -15,6 +15,13 @@ import { hardwarePresetById, hardwarePresets } from "@/src/data/hardwarePresets"
 import { modelPresetById, modelPresets } from "@/src/data/modelPresets";
 import { ecoTechWeightVariantById, ecoTechWeightVariants } from "@/src/data/quantizedVariants";
 import {
+  defaultWeightOverheadFactor,
+  hardwareFromPreset,
+  inferActivationDtype,
+  modelFromPreset,
+  modelFromWeightVariant
+} from "@/src/lib/presetAdapters";
+import {
   calculateWorkloadCapacity,
   calculateModelFitStrategies,
   commonParallelStrategies,
@@ -23,7 +30,6 @@ import {
   type ParallelStrategyInput
 } from "@/src/lib/calculators/modelFitCalculator";
 import type { HardwarePreset } from "@/src/types/hardware";
-import type { BaseModelPreset } from "@/src/types/model";
 
 type WeightSource = "original" | "eco-tech" | "custom";
 type ActivationReserveMode = "auto" | "manual";
@@ -32,32 +38,6 @@ const weightDtypes: NumericDtype[] = ["bf16", "fp16", "fp8", "int8", "w8a8", "in
 const activationDtypes: ActivationDtype[] = ["bf16", "fp16", "fp8", "int8", "int4"];
 const kvCacheDtypes: NumericDtype[] = ["fp16", "bf16", "fp8", "int8"];
 
-function inferActivationDtype(weightDtype: NumericDtype): ActivationDtype {
-  if (weightDtype === "fp16") {
-    return "fp16";
-  }
-  if (weightDtype === "fp8") {
-    return "fp8";
-  }
-  if (weightDtype === "int8" || weightDtype === "w8a8" || weightDtype === "w4a8") {
-    return "int8";
-  }
-  if (weightDtype === "w4a4") {
-    return "int4";
-  }
-  return "bf16";
-}
-
-function defaultWeightOverheadFactor(weightDtype: NumericDtype) {
-  if (weightDtype === "fp8" || weightDtype === "int8" || weightDtype === "w8a8") {
-    return 1.05;
-  }
-  if (weightDtype === "int4" || weightDtype === "w4a8" || weightDtype === "w4a4") {
-    return 1.1;
-  }
-  return 1;
-}
-
 const fitStatusLabel: Record<ModelFitStatus, string> = {
   fits: "weights fit",
   weights_exceed_memory: "weights exceed memory",
@@ -65,58 +45,6 @@ const fitStatusLabel: Record<ModelFitStatus, string> = {
   missing_standard_kv_params: "missing MHA/GQA/MQA KV params",
   missing_mla_kv_params: "missing MLA KV params"
 };
-
-function hardwareFromPreset(preset: HardwarePreset): HardwareConfig {
-  return {
-    selectedHardwarePresetId: preset.id,
-    vendor: preset.vendor,
-    name: preset.name,
-    category: preset.category,
-    memoryGb: preset.memoryGB,
-    memoryBandwidthGbps: preset.memoryBandwidthGBs,
-    peakTflopsBf16: preset.bf16Tflops,
-    peakTflopsFp16: preset.fp16Tflops,
-    peakTflopsFp8: preset.fp8Tflops,
-    acceleratorCount: preset.defaultCardCount,
-    memoryType: preset.memoryType,
-    interconnect: preset.interconnect,
-    sourceConfidence: preset.sourceConfidence,
-    notes: preset.notes
-  };
-}
-
-function modelFromPreset(preset: BaseModelPreset): ModelConfig {
-  return {
-    selectedBaseModelId: preset.id,
-    architecture: preset.architecture,
-    attentionType: preset.attentionType ?? (preset.architecture === "mla-moe" ? "mla" : "gqa"),
-    totalParamsB: preset.totalParamsB,
-    activeParamsB: preset.activeParamsB,
-    layers: preset.numLayers,
-    hiddenSize: preset.hiddenSize,
-    attentionHeads: preset.numAttentionHeads,
-    kvHeads: preset.numKVHeads,
-    headDim: preset.headDim,
-    kvLoraRank: preset.kvLoraRank ?? null,
-    qkRopeHeadDim: preset.qkRopeHeadDim ?? null,
-    qkNopeHeadDim: preset.qkNopeHeadDim ?? null,
-    vHeadDim: preset.vHeadDim ?? null,
-    mlaOverheadFactor: preset.mlaOverheadFactor ?? 1,
-    kvBytesPerTokenOverride: preset.kvBytesPerTokenOverride ?? null,
-    kvEstimateConfidence: preset.kvEstimateConfidence,
-    weightDtype: preset.defaultWeightDtype,
-    activationDtype: inferActivationDtype(preset.defaultWeightDtype),
-    kvCacheDtype: preset.defaultKVCacheDtype,
-    quantizationMethod: "",
-    sourceRepo: preset.sourceRepo ?? "",
-    targetHardware: "",
-    targetFramework: "",
-    weightSource: "original",
-    weightOverheadFactor: defaultWeightOverheadFactor(preset.defaultWeightDtype),
-    presetConfidence: preset.confidence,
-    maxContextLength: preset.contextLength ?? null
-  };
-}
 
 function defaultHardware(): HardwareConfig {
   const preset = hardwarePresetById.get("nvidia-h100-sxm-80gb") ?? hardwarePresets[0];
@@ -298,18 +226,7 @@ export default function ModelFitPage() {
       return;
     }
     setWeightSource("eco-tech");
-    setModel({
-      ...modelFromPreset(base),
-      selectedVariantId: variant.id,
-      weightSource: "eco-tech",
-      weightDtype: variant.weightDtype,
-      activationDtype: variant.activationDtype ?? inferActivationDtype(variant.weightDtype),
-      quantizationMethod: variant.quantizationMethod ?? "",
-      sourceRepo: `https://modelscope.cn/models/${variant.repoId}`,
-      targetHardware: variant.targetHardware ?? "",
-      targetFramework: variant.targetFramework ?? "unknown",
-      weightOverheadFactor: variant.weightOverheadFactor ?? defaultWeightOverheadFactor(variant.weightDtype)
-    });
+    setModel(modelFromWeightVariant(base, variant));
   };
   const updateStrategy = <K extends keyof ParallelStrategyInput>(
     id: string,
